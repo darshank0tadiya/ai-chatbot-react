@@ -1,0 +1,26 @@
+[
+  {
+    "id": "c1",
+    "name": "John Doe",
+    "phone": "+1234567890",
+    "email": "john@example.com",
+    "group": "Customers",
+    "status": "active"
+  },
+  {
+    "id": "c2",
+    "name": "Jane Smith",
+    "phone": "+1987654321",
+    "email": "jane@example.com",
+    "group": "Support",
+    "status": "active"
+  },
+  {
+    "id": "c3",
+    "name": "Bob Wilson",
+    "phone": "+1122334455",
+    "email": "bob@example.com",
+    "group": "Customers",
+    "status": "active"
+  }
+]
