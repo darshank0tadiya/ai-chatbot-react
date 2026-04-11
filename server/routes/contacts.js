@@ -1,73 +1,68 @@
 const express = require("express");
-const fs = require("fs");
-const path = require("path");
-const { v4: uuidv4 } = require("uuid");
+const prisma = require("../prisma");
+const { requireAuth } = require("../middleware/auth");
 
 const router = express.Router();
-const DATA_FILE = path.join(__dirname, "..", "data", "contacts.json");
+router.use(requireAuth);
 
-function readContacts() {
-  const raw = fs.readFileSync(DATA_FILE, "utf-8");
-  return JSON.parse(raw);
-}
-
-function writeContacts(contacts) {
-  fs.writeFileSync(DATA_FILE, JSON.stringify(contacts, null, 2));
-}
-
-// GET all contacts
-router.get("/", (_req, res) => {
-  const contacts = readContacts();
+router.get("/", async (req, res) => {
+  const where = req.user.role === "ADMIN" ? {} : { ownerId: req.user.id };
+  const contacts = await prisma.contact.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+  });
   res.json(contacts);
 });
 
-// GET single contact
-router.get("/:id", (req, res) => {
-  const contacts = readContacts();
-  const contact = contacts.find((c) => c.id === req.params.id);
+router.get("/:id", async (req, res) => {
+  const contact = await prisma.contact.findUnique({ where: { id: req.params.id } });
   if (!contact) return res.status(404).json({ error: "Contact not found" });
+  if (contact.ownerId !== req.user.id && req.user.role !== "ADMIN") {
+    return res.status(403).json({ error: "Permission denied" });
+  }
   res.json(contact);
 });
 
-// POST create contact
-router.post("/", (req, res) => {
+router.post("/", async (req, res) => {
   const { name, phone, email, group } = req.body;
   if (!name || !phone) {
     return res.status(400).json({ error: "Name and phone are required" });
   }
-  const contacts = readContacts();
-  const newContact = {
-    id: uuidv4(),
-    name,
-    phone,
-    email: email || "",
-    group: group || "General",
-    status: "active",
-  };
-  contacts.push(newContact);
-  writeContacts(contacts);
+  const newContact = await prisma.contact.create({
+    data: {
+      name,
+      phone,
+      email: email || "",
+      group: group || "General",
+      status: "active",
+      ownerId: req.user.id,
+    },
+  });
   res.status(201).json(newContact);
 });
 
-// PUT update contact
-router.put("/:id", (req, res) => {
-  const contacts = readContacts();
-  const idx = contacts.findIndex((c) => c.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: "Contact not found" });
-  contacts[idx] = { ...contacts[idx], ...req.body, id: contacts[idx].id };
-  writeContacts(contacts);
-  res.json(contacts[idx]);
+router.put("/:id", async (req, res) => {
+  const contact = await prisma.contact.findUnique({ where: { id: req.params.id } });
+  if (!contact) return res.status(404).json({ error: "Contact not found" });
+  if (contact.ownerId !== req.user.id && req.user.role !== "ADMIN") {
+    return res.status(403).json({ error: "Permission denied" });
+  }
+  const updatedContact = await prisma.contact.update({
+    where: { id: req.params.id },
+    data: {
+      ...req.body,
+    },
+  });
+  res.json(updatedContact);
 });
 
-// DELETE contact
-router.delete("/:id", (req, res) => {
-  let contacts = readContacts();
-  const len = contacts.length;
-  contacts = contacts.filter((c) => c.id !== req.params.id);
-  if (contacts.length === len) {
-    return res.status(404).json({ error: "Contact not found" });
+router.delete("/:id", async (req, res) => {
+  const contact = await prisma.contact.findUnique({ where: { id: req.params.id } });
+  if (!contact) return res.status(404).json({ error: "Contact not found" });
+  if (contact.ownerId !== req.user.id && req.user.role !== "ADMIN") {
+    return res.status(403).json({ error: "Permission denied" });
   }
-  writeContacts(contacts);
+  await prisma.contact.delete({ where: { id: req.params.id } });
   res.json({ message: "Contact deleted" });
 });
 

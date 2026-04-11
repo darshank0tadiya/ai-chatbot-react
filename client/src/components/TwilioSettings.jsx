@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { authFetch } from "../api";
 
 const API_BASE = process.env.REACT_APP_API_URL || "";
 
@@ -17,20 +18,29 @@ export default function TwilioSettings() {
   }
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/twilio/settings`)
-      .then((r) => r.json())
-      .then((data) => {
-        setSettings(data);
-        setForm({ accountSid: "", authToken: "", phoneNumber: data.phoneNumber || "" });
-      })
-      .catch(() => {});
+    async function loadTwilioSettings() {
+      try {
+        const res = await authFetch(`${API_BASE}/api/twilio/settings`);
+        if (res.ok) {
+          const data = await res.json();
+          setSettings(data);
+          setForm({ accountSid: "", authToken: "", phoneNumber: data.phoneNumber || "" });
+        }
+      } catch {}
+    }
 
-    fetch(`${API_BASE}/api/twilio/calls`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (Array.isArray(data)) setCallLogs(data);
-      })
-      .catch(() => {});
+    async function loadCallLogs() {
+      try {
+        const res = await authFetch(`${API_BASE}/api/twilio/calls`);
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) setCallLogs(data);
+        }
+      } catch {}
+    }
+
+    loadTwilioSettings();
+    loadCallLogs();
   }, []);
 
   async function saveSettings() {
@@ -41,7 +51,7 @@ export default function TwilioSettings() {
       if (form.authToken) body.authToken = form.authToken;
       if (form.phoneNumber) body.phoneNumber = form.phoneNumber;
 
-      const res = await fetch(`${API_BASE}/api/twilio/settings`, {
+      const res = await authFetch(`${API_BASE}/api/twilio/settings`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -49,10 +59,12 @@ export default function TwilioSettings() {
       const data = await res.json();
       showToast(data.message || "Settings saved");
 
-      // Refresh settings
-      const updated = await fetch(`${API_BASE}/api/twilio/settings`).then((r) => r.json());
-      setSettings(updated);
-      setForm({ accountSid: "", authToken: "", phoneNumber: updated.phoneNumber || "" });
+      const updated = await authFetch(`${API_BASE}/api/twilio/settings`);
+      if (updated.ok) {
+        const updatedData = await updated.json();
+        setSettings(updatedData);
+        setForm({ accountSid: "", authToken: "", phoneNumber: updatedData.phoneNumber || "" });
+      }
     } catch {
       showToast("Failed to save settings", "error");
     }
@@ -63,12 +75,12 @@ export default function TwilioSettings() {
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await fetch(`${API_BASE}/api/twilio/test`, { method: "POST" });
+      const res = await authFetch(`${API_BASE}/api/twilio/test`, { method: "POST" });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setTestResult({ success: true, message: `Connected! Account: ${data.accountName} (${data.status})` });
       } else {
-        setTestResult({ success: false, message: data.error });
+        setTestResult({ success: false, message: data.error || "Connection test failed" });
       }
     } catch {
       setTestResult({ success: false, message: "Connection test failed" });

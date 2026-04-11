@@ -1,9 +1,9 @@
 const express = require("express");
-const { v4: uuidv4 } = require("uuid");
-const router = express.Router();
+const prisma = require("../prisma");
+const { requireAuth } = require("../middleware/auth");
 
-// In-memory conversations store
-const conversations = [];
+const router = express.Router();
+router.use(requireAuth);
 
 const knowledgeBase = [
   { question: "order status", answer: "You can check your order status by providing your order ID. I'll look it up for you!" },
@@ -26,54 +26,93 @@ function findAnswer(message) {
   return null;
 }
 
-// POST send message to bot
-router.post("/message", (req, res) => {
+router.post("/message", async (req, res) => {
   const { conversationId, message } = req.body;
   if (!message) return res.status(400).json({ error: "Message is required" });
 
-  let convo = conversations.find((c) => c.id === conversationId);
-  if (!convo) {
-    convo = {
-      id: conversationId || uuidv4(),
-      messages: [],
-      status: "active",
-      createdAt: new Date().toISOString(),
-    };
-    conversations.push(convo);
+  let conversation = null;
+  if (conversationId) {
+    conversation = await prisma.conversation.findUnique({
+      where: { id: conversationId },
+      include: { messages: true },
+    });
+    if (conversation && conversation.userId !== req.user.id && req.user.role !== "ADMIN") {
+      return res.status(403).json({ error: "Permission denied" });
+    }
   }
 
-  convo.messages.push({ from: "user", text: message, time: new Date().toISOString() });
+  if (!conversation) {
+    conversation = await prisma.conversation.create({
+      data: {
+        userId: req.user.id,
+        status: "active",
+      },
+      include: {
+        messages: true,
+      },
+    });
+  }
 
-  // Bot response logic
+  await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      from: "user",
+      text: message,
+    },
+  });
+
   const kbAnswer = findAnswer(message);
   let botReply;
   if (kbAnswer) {
     botReply = kbAnswer;
   } else if (message.toLowerCase().includes("human") || message.toLowerCase().includes("agent")) {
     botReply = "I'll connect you with a human agent right away. Please hold on!";
-    convo.status = "escalated";
+    conversation = await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { status: "escalated" },
+    });
   } else if (message.toLowerCase().includes("hello") || message.toLowerCase().includes("hi")) {
     botReply = "Hi there! I'm the Support Bot. How can I help you today?";
   } else if (message.toLowerCase().includes("thank")) {
     botReply = "You're welcome! Is there anything else I can help with?";
   } else if (message.toLowerCase().includes("bye") || message.toLowerCase().includes("no, thanks")) {
     botReply = "Great! Have a wonderful day! Your feedback means a lot to us.";
-    convo.status = "resolved";
+    conversation = await prisma.conversation.update({
+      where: { id: conversation.id },
+      data: { status: "resolved" },
+    });
   } else {
     botReply = "I understand your concern. Let me look into that for you. Could you provide a bit more detail?";
   }
 
-  convo.messages.push({ from: "bot", text: botReply, time: new Date().toISOString() });
+  await prisma.message.create({
+    data: {
+      conversationId: conversation.id,
+      from: "bot",
+      text: botReply,
+    },
+  });
+
+  await prisma.conversation.update({
+    where: { id: conversation.id },
+    data: { updatedAt: new Date() },
+  });
 
   res.json({
-    conversationId: convo.id,
+    conversationId: conversation.id,
     reply: botReply,
-    status: convo.status,
+    status: conversation.status,
   });
 });
 
-// GET all conversations
-router.get("/conversations", (_req, res) => {
+router.get("/conversations", async (req, res) => {
+  const where = req.user.role === "ADMIN" ? {} : { userId: req.user.id };
+  const conversations = await prisma.conversation.findMany({
+    where,
+    include: { messages: true },
+    orderBy: { updatedAt: "desc" },
+  });
+
   res.json(
     conversations.map((c) => ({
       id: c.id,
@@ -85,24 +124,42 @@ router.get("/conversations", (_req, res) => {
   );
 });
 
-// GET single conversation
-router.get("/conversation/:id", (req, res) => {
-  const convo = conversations.find((c) => c.id === req.params.id);
-  if (!convo) return res.status(404).json({ error: "Conversation not found" });
-  res.json(convo);
+router.get("/conversation/:id", async (req, res) => {
+  const conversation = await prisma.conversation.findUnique({
+    where: { id: req.params.id },
+    include: { messages: true },
+  });
+  if (!conversation) return res.status(404).json({ error: "Conversation not found" });
+  if (conversation.userId !== req.user.id && req.user.role !== "ADMIN") {
+    return res.status(403).json({ error: "Permission denied" });
+  }
+  res.json(conversation);
 });
 
-// POST escalate conversation
-router.post("/escalate/:id", (req, res) => {
-  const convo = conversations.find((c) => c.id === req.params.id);
-  if (!convo) return res.status(404).json({ error: "Conversation not found" });
-  convo.status = "escalated";
-  convo.messages.push({
-    from: "system",
-    text: "Conversation escalated to human agent",
-    time: new Date().toISOString(),
+router.post("/escalate/:id", async (req, res) => {
+  const conversation = await prisma.conversation.findUnique({ where: { id: req.params.id } });
+  if (!conversation) return res.status(404).json({ error: "Conversation not found" });
+  if (conversation.userId !== req.user.id && req.user.role !== "ADMIN") {
+    return res.status(403).json({ error: "Permission denied" });
+  }
+
+  await prisma.conversation.update({
+    where: { id: req.params.id },
+    data: { status: "escalated", updatedAt: new Date() },
   });
-  res.json({ message: "Conversation escalated", conversation: convo });
+  await prisma.message.create({
+    data: {
+      conversationId: req.params.id,
+      from: "system",
+      text: "Conversation escalated to human agent",
+    },
+  });
+
+  const updatedConversation = await prisma.conversation.findUnique({
+    where: { id: req.params.id },
+    include: { messages: true },
+  });
+  res.json({ message: "Conversation escalated", conversation: updatedConversation });
 });
 
 module.exports = router;

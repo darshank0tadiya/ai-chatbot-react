@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { authFetch } from "../api";
 
 const API_BASE = process.env.REACT_APP_API_URL || "";
 
@@ -6,18 +7,26 @@ export default function Conversations() {
   const [conversations, setConversations] = useState([]);
   const [selectedConvo, setSelectedConvo] = useState(null);
   const [convoDetail, setConvoDetail] = useState(null);
+  const [error, setError] = useState("");
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/chat/conversations`)
-      .then((r) => r.json())
-      .then(setConversations)
-      .catch(() => {});
+    async function loadConversations() {
+      try {
+        const res = await authFetch(`${API_BASE}/api/chat/conversations`);
+        if (!res.ok) throw new Error("Failed to load conversations");
+        setConversations(await res.json());
+      } catch (err) {
+        setError(err.message);
+      }
+    }
+    loadConversations();
   }, []);
 
   async function viewConversation(id) {
     setSelectedConvo(id);
     try {
-      const res = await fetch(`${API_BASE}/api/chat/conversation/${id}`);
+      const res = await authFetch(`${API_BASE}/api/chat/conversation/${id}`);
+      if (!res.ok) throw new Error("Cannot load conversation");
       const data = await res.json();
       setConvoDetail(data);
     } catch {
@@ -27,12 +36,14 @@ export default function Conversations() {
 
   async function escalate(id) {
     try {
-      await fetch(`${API_BASE}/api/chat/escalate/${id}`, { method: "POST" });
-      viewConversation(id);
-      // Refresh list
-      const res = await fetch(`${API_BASE}/api/chat/conversations`);
-      setConversations(await res.json());
-    } catch {}
+      const res = await authFetch(`${API_BASE}/api/chat/escalate/${id}`, { method: "POST" });
+      if (!res.ok) throw new Error("Escalation failed");
+      await viewConversation(id);
+      const refresh = await authFetch(`${API_BASE}/api/chat/conversations`);
+      if (refresh.ok) setConversations(await refresh.json());
+    } catch {
+      setError("Failed to escalate conversation");
+    }
   }
 
   return (

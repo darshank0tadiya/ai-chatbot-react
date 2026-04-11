@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import ChatPanel from "./ChatPanel";
+import { authFetch } from "../api";
 
 const API_BASE = process.env.REACT_APP_API_URL || "";
 
@@ -7,10 +8,16 @@ export default function Dashboard() {
   const [analytics, setAnalytics] = useState(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/analytics`)
-      .then((r) => r.json())
-      .then(setAnalytics)
-      .catch(() => {});
+    async function loadAnalytics() {
+      try {
+        const res = await authFetch(`${API_BASE}/api/analytics`);
+        if (!res.ok) throw new Error("Unable to fetch analytics");
+        setAnalytics(await res.json());
+      } catch {
+        setAnalytics(null);
+      }
+    }
+    loadAnalytics();
   }, []);
 
   const stats = analytics?.today || {

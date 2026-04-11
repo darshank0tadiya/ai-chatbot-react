@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { authFetch } from "../api";
 
 const API_BASE = process.env.REACT_APP_API_URL || "";
 
@@ -18,48 +19,54 @@ export default function Contacts() {
     setTimeout(() => setToast(null), 3000);
   }, []);
 
-  const fetchContacts = useCallback(() => {
-    fetch(`${API_BASE}/api/contacts`)
-      .then((r) => r.json())
-      .then(setContacts)
-      .catch(() => showToast("Failed to load contacts", "error"));
+  const fetchContacts = useCallback(async () => {
+    try {
+      const res = await authFetch(`${API_BASE}/api/contacts`);
+      if (!res.ok) throw new Error("Failed to load contacts");
+      setContacts(await res.json());
+    } catch {
+      showToast("Failed to load contacts", "error");
+    }
   }, [showToast]);
 
   useEffect(() => {
     fetchContacts();
   }, [fetchContacts]);
 
-  function handleSave() {
+  async function handleSave() {
     if (!form.name || !form.phone) {
       showToast("Name and phone are required", "error");
       return;
     }
     const method = editingId ? "PUT" : "POST";
     const url = editingId ? `${API_BASE}/api/contacts/${editingId}` : `${API_BASE}/api/contacts`;
-    fetch(url, {
-      method,
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(form),
-    })
-      .then((r) => r.json())
-      .then(() => {
-        showToast(editingId ? "Contact updated" : "Contact added");
-        setShowModal(false);
-        setForm({ name: "", phone: "", email: "", group: "General" });
-        setEditingId(null);
-        fetchContacts();
-      })
-      .catch(() => showToast("Failed to save", "error"));
+    try {
+      const res = await authFetch(url, {
+        method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(form),
+      });
+      if (!res.ok) throw new Error("Failed to save contact");
+      showToast(editingId ? "Contact updated" : "Contact added");
+      setShowModal(false);
+      setForm({ name: "", phone: "", email: "", group: "General" });
+      setEditingId(null);
+      fetchContacts();
+    } catch {
+      showToast("Failed to save", "error");
+    }
   }
 
-  function handleDelete(id) {
+  async function handleDelete(id) {
     if (!window.confirm("Delete this contact?")) return;
-    fetch(`${API_BASE}/api/contacts/${id}`, { method: "DELETE" })
-      .then(() => {
-        showToast("Contact deleted");
-        fetchContacts();
-      })
-      .catch(() => showToast("Failed to delete", "error"));
+    try {
+      const res = await authFetch(`${API_BASE}/api/contacts/${id}`, { method: "DELETE" });
+      if (!res.ok) throw new Error("Delete failed");
+      showToast("Contact deleted");
+      fetchContacts();
+    } catch {
+      showToast("Failed to delete", "error");
+    }
   }
 
   function openEdit(contact) {
@@ -89,7 +96,7 @@ export default function Contacts() {
     if (callTarget) {
       // Single call
       try {
-        const res = await fetch(`${API_BASE}/api/twilio/call`, {
+        const res = await authFetch(`${API_BASE}/api/twilio/call`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ to: callTarget.phone, message: callMessage || undefined }),
@@ -107,7 +114,7 @@ export default function Contacts() {
       // Bulk call
       const bulkContacts = contacts.filter((c) => selectedContacts.includes(c.id));
       try {
-        const res = await fetch(`${API_BASE}/api/twilio/call-bulk`, {
+        const res = await authFetch(`${API_BASE}/api/twilio/call-bulk`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ contacts: bulkContacts, message: callMessage || undefined }),
@@ -127,7 +134,7 @@ export default function Contacts() {
     const body = prompt(`Enter SMS message for ${contact.name}:`);
     if (!body) return;
     try {
-      const res = await fetch(`${API_BASE}/api/twilio/sms`, {
+      const res = await authFetch(`${API_BASE}/api/twilio/sms`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ to: contact.phone, body }),

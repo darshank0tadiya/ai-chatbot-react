@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { authFetch } from "../api";
 
 const API_BASE = process.env.REACT_APP_API_URL || "";
 
@@ -6,10 +7,16 @@ export default function Analytics() {
   const [data, setData] = useState(null);
 
   useEffect(() => {
-    fetch(`${API_BASE}/api/analytics`)
-      .then((r) => r.json())
-      .then(setData)
-      .catch(() => {});
+    async function loadAnalytics() {
+      try {
+        const res = await authFetch(`${API_BASE}/api/analytics`);
+        if (!res.ok) throw new Error("Unable to load analytics");
+        setData(await res.json());
+      } catch {
+        setData(null);
+      }
+    }
+    loadAnalytics();
   }, []);
 
   if (!data) {

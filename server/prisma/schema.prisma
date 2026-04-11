@@ -1,0 +1,61 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String         @id @default(uuid())
+  email         String         @unique
+  password      String
+  name          String?
+  role          String         @default("USER")
+  contacts      Contact[]
+  conversations Conversation[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Contact {
+  id        String   @id @default(uuid())
+  name      String
+  phone     String
+  email     String?
+  group     String   @default("General")
+  status    String   @default("active")
+  owner     User     @relation(fields: [ownerId], references: [id])
+  ownerId   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Conversation {
+  id          String    @id @default(uuid())
+  title       String?
+  user        User      @relation(fields: [userId], references: [id])
+  userId      String
+  status      String    @default("active")
+  messages    Message[]
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+}
+
+model Message {
+  id             String       @id @default(uuid())
+  conversation   Conversation @relation(fields: [conversationId], references: [id])
+  conversationId String
+  from           String
+  text           String
+  time           DateTime     @default(now())
+}
+
+model TwilioSetting {
+  id          Int      @id @default(1)
+  accountSid  String?
+  authToken   String?
+  phoneNumber String?
+  updatedAt   DateTime @updatedAt
+}

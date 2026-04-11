@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
+import { authFetch } from "../api";
 
 const API_BASE = process.env.REACT_APP_API_URL || "";
 
@@ -17,7 +18,6 @@ export default function ChatPanel() {
   const messagesEndRef = useRef(null);
 
   useEffect(() => {
-    // Initial bot greeting
     setTimeout(() => {
       setMessages([
         {
@@ -47,13 +47,13 @@ export default function ChatPanel() {
     setTyping(true);
 
     try {
-      const res = await fetch(`${API_BASE}/api/chat/message`, {
+      const res = await authFetch(`${API_BASE}/api/chat/message`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ conversationId, message: text }),
       });
       const data = await res.json();
-      if (!conversationId) setConversationId(data.conversationId);
+      if (!conversationId && data.conversationId) setConversationId(data.conversationId);
 
       setTimeout(() => {
         setTyping(false);
@@ -61,11 +61,11 @@ export default function ChatPanel() {
           ...prev,
           {
             from: "bot",
-            text: data.reply,
+            text: data.reply || "Sorry, I couldn't respond.",
             time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
           },
         ]);
-        // Set contextual quick replies
+
         const lower = text.toLowerCase();
         if (lower.includes("order") || lower.includes("track")) {
           setQuickReplies(quickReplyOptions.orderFound);
